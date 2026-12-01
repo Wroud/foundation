@@ -137,6 +137,13 @@ interface LoadedMount<T extends IAppContext> {
   css: React.ReactNode;
 }
 
+interface FlightRender {
+  stream: ReadableStream<Uint8Array>;
+  response: IRscResponseMetadata | undefined;
+  context: IndexComponentContext;
+  state: unknown;
+}
+
 type Mount<T extends IAppContext> = MountEntry<SsgRuntimeMount<T>>;
 
 export function createSsgRuntime<T extends IAppContext>(
@@ -197,11 +204,7 @@ export function createSsgRuntime<T extends IAppContext>(
     signal: AbortSignal,
     tracker: RenderErrorTracker,
     action?: ActionOutcome,
-  ): Promise<{
-    stream: ReadableStream<Uint8Array>;
-    response: IRscResponseMetadata | undefined;
-    context: IndexComponentContext;
-  }> {
+  ): Promise<FlightRender> {
     const { rscApp, Index, css } = await table.load(mount);
     const app = await rscApp.start(requestContext);
 
@@ -216,6 +219,7 @@ export function createSsgRuntime<T extends IAppContext>(
 
     try {
       const response = await rscApp.getResponse(app);
+      const state = await rscApp.getClientState(app);
       const context = withResponseHref(requestContext, response);
       const RscRoot = rscApp.root;
       const clientContext = toClientContext({
@@ -245,6 +249,9 @@ export function createSsgRuntime<T extends IAppContext>(
         context: clientContext,
         mount: mount.path,
       };
+      if (state !== undefined) {
+        payload.state = state;
+      }
       if (action?.returnValue) {
         payload.returnValue = action.returnValue;
       }
@@ -268,11 +275,20 @@ export function createSsgRuntime<T extends IAppContext>(
         ),
         response,
         context,
+        state,
       };
     } catch (error) {
       await stopApp();
       throw error;
     }
+  }
+
+  async function cancelStreams(
+    error: unknown,
+    ...streams: ReadableStream<Uint8Array>[]
+  ): Promise<never> {
+    await Promise.all(streams.map((stream) => stream.cancel(error)));
+    throw error;
   }
 
   async function loadSsr() {
@@ -281,7 +297,7 @@ export function createSsgRuntime<T extends IAppContext>(
 
   function renderHtmlOptions(
     mount: Mount<T>,
-    context: IndexComponentContext,
+    { context, state }: FlightRender,
     signal: AbortSignal,
     tracker: RenderErrorTracker,
     ssg?: boolean,
@@ -289,6 +305,7 @@ export function createSsgRuntime<T extends IAppContext>(
   ) {
     return {
       mount: mount.path,
+      state,
       ssg,
       nonce: context.cspNonce,
       signal,
@@ -320,17 +337,14 @@ export function createSsgRuntime<T extends IAppContext>(
       }
 
       const tracker = new RenderErrorTracker(request.signal);
-      const {
-        stream: rscStream,
-        response: rscResponse,
-        context,
-      } = await renderFlight(
+      const flight = await renderFlight(
         mount,
         requestContext,
         request.signal,
         tracker,
         action,
       );
+      const { stream: rscStream, response: rscResponse } = flight;
 
       if (isRsc) {
         const body = requestOptions?.settled
@@ -346,17 +360,19 @@ export function createSsgRuntime<T extends IAppContext>(
       }
 
       const ssr = await loadSsr();
-      const result = await ssr.renderHtml(
-        rscStream,
-        renderHtmlOptions(
-          mount,
-          context,
-          request.signal,
-          tracker,
-          requestOptions?.settled,
-          action?.formState,
-        ),
-      );
+      const result = await ssr
+        .renderHtml(
+          rscStream,
+          renderHtmlOptions(
+            mount,
+            flight,
+            request.signal,
+            tracker,
+            requestOptions?.settled,
+            action?.formState,
+          ),
+        )
+        .catch((error) => cancelStreams(error, rscStream));
       const { status, headers } = resolveResponse(
         tracker,
         rscResponse,
@@ -394,18 +410,22 @@ export function createSsgRuntime<T extends IAppContext>(
     const requestContext = createContext(mount, url, request);
     return runWithDevFetch(requestContext, async () => {
       const tracker = new RenderErrorTracker(request.signal);
-      const {
-        stream,
-        response: rscResponse,
-        context,
-      } = await renderFlight(mount, requestContext, request.signal, tracker);
+      const flight = await renderFlight(
+        mount,
+        requestContext,
+        request.signal,
+        tracker,
+      );
+      const { stream, response: rscResponse } = flight;
       const [rscStream1, rscStream2] = stream.tee();
 
       const ssr = await loadSsr();
-      const result = await ssr.renderHtml(
-        rscStream1,
-        renderHtmlOptions(mount, context, request.signal, tracker, true),
-      );
+      const result = await ssr
+        .renderHtml(
+          rscStream1,
+          renderHtmlOptions(mount, flight, request.signal, tracker, true),
+        )
+        .catch((error) => cancelStreams(error, rscStream1, rscStream2));
       const { status, headers } = resolveResponse(
         tracker,
         rscResponse,

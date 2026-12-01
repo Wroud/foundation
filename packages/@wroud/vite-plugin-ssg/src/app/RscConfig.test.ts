@@ -62,6 +62,20 @@ describe("RscInstance lifecycle", () => {
     expect(stopped).toEqual([a, b]);
   });
 
+  it("derives the client state from the started app", async () => {
+    const rsc = createRscConfig(root, {
+      onAppStart: (context) => ({ base: "/", href: context.href }),
+      onClientState: async (app) => ({ href: app.href }),
+    });
+
+    const app = await rsc.start(ctx("http://x/a"));
+
+    expect(await rsc.getClientState(app)).toEqual({ href: "http://x/a" });
+    expect(
+      await createRscConfig(root).getClientState({ base: "/" }),
+    ).toBeUndefined();
+  });
+
   it("gives concurrent requests independent app instances", async () => {
     let resolveFirst!: () => void;
     const firstStarted = new Promise<void>((resolve) => {

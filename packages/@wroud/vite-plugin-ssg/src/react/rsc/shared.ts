@@ -9,6 +9,7 @@ export type RscPayload = {
   root: ReactNode;
   context: IndexComponentContext;
   mount: string;
+  state?: unknown;
   returnValue?: ActionReturnValue;
   formState?: ReactFormState;
 };

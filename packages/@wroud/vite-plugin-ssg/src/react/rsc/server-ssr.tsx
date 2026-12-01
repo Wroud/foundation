@@ -35,6 +35,7 @@ export interface SsrRuntimeOptions {
 
 export interface RenderHtmlOptions {
   mount?: string;
+  state?: unknown;
   ssg?: boolean;
   nonce?: string;
   signal?: AbortSignal;
@@ -73,6 +74,25 @@ export function createSsrRuntime<T extends IAppContext>(
     return app ? collectPrerenderRoutes(app, base) : ["/"];
   }
 
+  async function startApp(
+    app: AppInstance<T> | undefined,
+    context: IndexComponentContext,
+    state: unknown,
+  ): Promise<{ appStartData: T; response: IResponseMetadata | undefined }> {
+    const appStartData =
+      (await app?.start(context)) ??
+      ({
+        base: context.base ?? "/",
+      } as T);
+    try {
+      await app?.applyClientState(appStartData, state);
+      return { appStartData, response: await app?.getResponse(appStartData) };
+    } catch (error) {
+      await app?.stop(appStartData);
+      throw error;
+    }
+  }
+
   async function renderHtml(
     rscStream: ReadableStream<Uint8Array>,
     renderOptions?: RenderHtmlOptions,
@@ -83,15 +103,12 @@ export function createSsrRuntime<T extends IAppContext>(
       ...renderOptions?.context,
     };
     return runWithDevFetch(context, async () => {
+      const { appStartData, response } = await startApp(
+        app,
+        context,
+        renderOptions?.state,
+      );
       const [rscStream1, rscStream2] = rscStream.tee();
-
-      const appStartData =
-        (await app?.start(context)) ??
-        ({
-          base: context.base ?? "/",
-        } as T);
-
-      const response = await app?.getResponse(appStartData);
 
       let stopped = false;
       async function stopApp() {

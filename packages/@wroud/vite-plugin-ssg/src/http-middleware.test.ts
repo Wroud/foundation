@@ -160,6 +160,53 @@ describe.each(["development", "production"])("HTTP middleware (%s)", (mode) => {
     },
   );
 
+  it.each(["/", "/index.rsc"])(
+    "carries no client state for %s when the rsc entry returns none",
+    async (route) => {
+      const response = await request(route);
+      expect(response.headers.get("x-ssr-user") ?? "").toBe("");
+      const body = await response.text();
+      expect(body).not.toMatch(/\\?"state\\?":/);
+      expect(body).not.toContain("client-user");
+    },
+  );
+
+  it("starts the SSR pass from the client state and writes it into the document", async () => {
+    const response = await request("/", { headers: { "x-user": "ada" } });
+    expect(response.headers.get("x-ssr-user")).toBe("ada");
+    const html = await response.text();
+    expect(html).toMatch(/data-testid="client-user"[^>]*>ada</);
+    expect(html).toContain(String.raw`\"state\":{\"user\":\"ada\"}`);
+  });
+
+  it("carries the client state on flight responses", async () => {
+    const response = await request("/index.rsc", {
+      headers: { "x-user": "ada" },
+    });
+    expect(await response.text()).toContain('"state":{"user":"ada"}');
+  });
+
+  it("keeps client state from closing the script that carries it", async () => {
+    const user = "</script><script>alert(1)</script>";
+    const response = await request("/", { headers: { "x-user": user } });
+    expect(response.headers.get("x-ssr-user")).toBe(user);
+    const html = await response.text();
+    expect(html).not.toContain(user);
+    expect(html).toContain("alert(1)");
+  });
+
+  it("stops both apps when the client state hook fails", async () => {
+    const before = await (await request("/counts")).json();
+    const response = await request("/", { headers: { "x-user": "boom" } });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("client state failed");
+    const after = await (await request("/counts")).json();
+    expect(after.starts - before.starts).toBe(1);
+    expect(after.stops - before.stops).toBe(1);
+    expect(after.ssrStarts - before.ssrStarts).toBe(1);
+    expect(after.ssrStops - before.ssrStops).toBe(1);
+  });
+
   it("cleans up each rendered application when its stream finishes", async () => {
     const before = await (await request("/counts")).json();
     await (await request("/cleanup.rsc")).text();
@@ -279,6 +326,33 @@ describe.each(["development", "production"])("HTTP middleware (%s)", (mode) => {
         expect(body).toContain(href);
         expect(body).not.toContain("probe");
       }
+    });
+
+    it("writes the client state into prerendered output", async () => {
+      const result = await runtime!.handleSsg(
+        new Request(base + "/prerender", { headers: { "x-user": "ada" } }),
+      );
+      expect(result.headers.get("x-ssr-user")).toBe("ada");
+      const [html, rsc] = await Promise.all([
+        new Response(result.html).text(),
+        new Response(result.rsc).text(),
+      ]);
+      expect(html).toContain(String.raw`\"state\":{\"user\":\"ada\"}`);
+      expect(rsc).toContain('"state":{"user":"ada"}');
+    });
+
+    it("stops both apps when the client state hook fails while prerendering", async () => {
+      const before = await (await request("/counts")).json();
+      await expect(
+        runtime!.handleSsg(
+          new Request(base + "/prerender", { headers: { "x-user": "boom" } }),
+        ),
+      ).rejects.toThrow("client state failed");
+      const after = await (await request("/counts")).json();
+      expect(after.starts - before.starts).toBe(1);
+      expect(after.stops - before.stops).toBe(1);
+      expect(after.ssrStarts - before.ssrStarts).toBe(1);
+      expect(after.ssrStops - before.ssrStops).toBe(1);
     });
 
     it("keeps prerendering outside the middleware boundary", async () => {

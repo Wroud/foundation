@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { createRscConfig } from "@wroud/vite-plugin-ssg/app";
 import type { RequestMiddleware, RscEntryProps } from "@wroud/vite-plugin-ssg";
 import { touch } from "./actions.js";
+import { ssrCounts } from "./ssr-counts.js";
 
 const storage = new AsyncLocalStorage<string>();
 const gates = new Map<
@@ -22,7 +23,7 @@ const outer: RequestMiddleware = (next) => async (request) => {
     return new Response("released");
   }
   if (url.pathname === "/counts") {
-    return Response.json({ starts, stops });
+    return Response.json({ starts, stops, ...ssrCounts });
   }
   const headers = new Headers(request.headers);
   headers.set("x-enter", "outer");
@@ -110,6 +111,7 @@ export default createRscConfig(RscRoot, {
       enter: String(context.headers?.["x-enter"] ?? ""),
       id: storage.getStore() ?? "none",
       nonce: context.cspNonce,
+      user: context.headers?.["x-user"],
       declaredHref:
         new URL(context.href!).pathname === "/shared"
           ? "/shared?declared=1"
@@ -124,6 +126,8 @@ export default createRscConfig(RscRoot, {
       "x-nonce": app.nonce ?? "",
     },
   }),
+  onClientState: (app) =>
+    typeof app.user === "string" ? { user: app.user } : undefined,
   onAppStop: () => {
     stops++;
   },

@@ -6,7 +6,7 @@ import {
 import { startTransition } from "react";
 import { createRoot, hydrateRoot, type Root } from "react-dom/client";
 import { rscStream } from "rsc-html-stream/client";
-import { toAppInstance } from "../../app/AppInstance.js";
+import { toAppInstance, type AppInstance } from "../../app/AppInstance.js";
 import { RscApp } from "../client.js";
 import {
   createFromFetch,
@@ -45,16 +45,18 @@ export async function hydrate<T extends IAppContext>(
 ): Promise<void> {
   const moduleLoads = trackClientModuleLoads();
   setServerCallback(callServer);
-  const { navigate, prefetch, refresh } = createFlightNavigation({
+  const { navigate, prefetch, refresh, invalidate } = createFlightNavigation({
     fetchFlight,
     update,
   });
 
   let root: Root | undefined;
+  let updateIndex = 0;
+  let app: AppInstance<T> | undefined;
   const failures: unknown[] = [];
   let initialPayload: RscPayload;
   let mount: string;
-  let appStartData: T | { base: string };
+  let appStartData: T;
   try {
     initialPayload = await createFromReadableStream<RscPayload>(rscStream);
     mount = initialPayload.mount;
@@ -73,9 +75,10 @@ export async function hydrate<T extends IAppContext>(
       prefetch,
       refresh,
     };
-    appStartData = module
-      ? await toAppInstance(module.default).start(context)
-      : { base: context.base! };
+    app = module && toAppInstance(module.default);
+    appStartData =
+      (await app?.start(context)) ?? ({ base: context.base! } as T);
+    await app?.applyClientState(appStartData, initialPayload.state);
 
     failures.push(...(await moduleLoads.settle()));
   } finally {
@@ -98,10 +101,15 @@ export async function hydrate<T extends IAppContext>(
     });
   }
 
-  function update(payload: RscPayload, url?: URL) {
+  async function update(payload: RscPayload, url?: URL): Promise<void> {
     const target = root;
     if (!target || payload.mount !== mount) {
       window.location.assign(url?.href ?? window.location.href);
+      return;
+    }
+    const index = ++updateIndex;
+    await app?.applyClientState(appStartData, payload.state);
+    if (index !== updateIndex) {
       return;
     }
     startTransition(() => {
@@ -116,7 +124,8 @@ export async function hydrate<T extends IAppContext>(
       fetch(createRscRenderRequest(location.href, { id, body })),
       { temporaryReferences },
     );
-    update(payload);
+    invalidate();
+    await update(payload);
     const returnValue = payload.returnValue;
     if (returnValue && !returnValue.ok) {
       throw returnValue.data;

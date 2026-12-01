@@ -18,6 +18,10 @@ interface IRscResponse<T extends IAppContext> {
     | Promise<IRscResponseMetadata | undefined>;
 }
 
+interface IRscClientState<T extends IAppContext> {
+  (app: T): unknown;
+}
+
 interface IRscRoutesPrerender<T extends IAppContext> {
   (app: T): string[] | Promise<string[]>;
 }
@@ -35,6 +39,7 @@ export interface IRscConfigOptions<T extends IAppContext> {
   onAppStart?: IRscInitializer<T>;
   onRoutesPrerender?: IRscRoutesPrerender<NoInfer<T>>;
   onResponse?: IRscResponse<NoInfer<T>>;
+  onClientState?: IRscClientState<NoInfer<T>>;
   onAppStop?: IRscFinalizer<NoInfer<T>>;
 }
 
@@ -44,6 +49,7 @@ export class RscInstance<T extends IAppContext> {
   private onAppStart?: IRscInitializer<T>;
   private onRoutesPrerender?: IRscRoutesPrerender<T>;
   private onResponse?: IRscResponse<T>;
+  private onClientState?: IRscClientState<T>;
   private onAppStop?: IRscFinalizer<T>;
 
   constructor(root: RscEntryComponent<T>, config?: IRscConfigOptions<T>) {
@@ -52,6 +58,7 @@ export class RscInstance<T extends IAppContext> {
     this.onAppStart = config?.onAppStart;
     this.onRoutesPrerender = config?.onRoutesPrerender;
     this.onResponse = config?.onResponse;
+    this.onClientState = config?.onClientState;
     this.onAppStop = config?.onAppStop;
   }
 
@@ -72,6 +79,10 @@ export class RscInstance<T extends IAppContext> {
 
   async getResponse(app: T): Promise<IRscResponseMetadata | undefined> {
     return await this.onResponse?.(app);
+  }
+
+  async getClientState(app: T): Promise<unknown> {
+    return await this.onClientState?.(app);
   }
 
   async stop(app: T): Promise<void> {

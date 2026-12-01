@@ -146,7 +146,7 @@ export function PostsProvider({ posts, children }) {
 }
 ```
 
-The rsc `onAppStart` runs **once per build/dev process** and `onAppStop` is invoked after the build finishes — the server lifecycle. When the rsc entry declares `onRoutesPrerender`, it takes precedence over the app entry's.
+The rsc `onAppStart` runs for each render — every request, every prerendered page, and once to list routes — and `onAppStop` is invoked when that render finishes. When the rsc entry declares `onRoutesPrerender`, it takes precedence over the app entry's.
 
 Three usage modes:
 
@@ -202,9 +202,57 @@ Lifecycle summary:
 | `onAppStart` (`createAppConfig`)        | `*.entry.tsx`     | ssr (per page) + browser (once) | app state, DI, router for `useAppContext()`    |
 | `onRoutesPrerender` (`createAppConfig`) | `*.entry.tsx`     | ssr (build)                     | routes to emit                                 |
 | `onAppStop` (`createAppConfig`)         | `*.entry.tsx`     | ssr                             | release resources, paired with each start      |
-| `onAppStart` (`createRscConfig`)        | `*.entry.rsc.tsx` | rsc (once per process)          | server-only data for the rsc root (`app` prop) |
+| `onAppStart` (`createRscConfig`)        | `*.entry.rsc.tsx` | rsc (per render)                | server-only data for the rsc root (`app` prop) |
 | `onRoutesPrerender` (`createRscConfig`) | `*.entry.rsc.tsx` | rsc (build)                     | routes to emit (takes precedence)              |
-| `onAppStop` (`createRscConfig`)         | `*.entry.rsc.tsx` | rsc (end of build)              | release server resources                       |
+| `onAppStop` (`createRscConfig`)         | `*.entry.rsc.tsx` | rsc                             | release resources, paired with each start      |
+| `onClientState` (`createRscConfig`)     | `*.entry.rsc.tsx` | rsc (per render)                | state to send to the client entry              |
+| `onClientState` (`createAppConfig`)     | `*.entry.tsx`     | ssr + browser (per payload)     | apply the state sent by the rsc entry          |
+
+### Server state for the client app
+
+To give the client app a value the server already resolved — the signed-in user for a route guard, for example — return it from `onClientState` on the rsc entry. The hook takes the value the rsc `onAppStart` returned and may be async:
+
+```tsx
+// index.entry.rsc.tsx
+export default createRscConfig(RscRoot, {
+  onAppStart: async (context) => ({
+    base: context.base ?? "/",
+    user: await loadUser(context.headers),
+  }),
+  onClientState: (app): Session => ({ user: app.user }),
+});
+```
+
+The client entry receives it in its own `onClientState`, together with the value its `onAppStart` returned:
+
+```tsx
+// index.entry.tsx
+export default createAppConfig(Index, {
+  onAppStart: (context) => ({
+    base: context.base ?? "/",
+    router: createRouter({ navigate: context.navigate }),
+  }),
+  onClientState: async (app, state: Session | undefined) => {
+    await app.router.setUser(state?.user);
+  },
+});
+```
+
+The client hook runs:
+
+- during SSR, after `onAppStart` and before `onResponse`;
+- in the browser on first load, after `onAppStart` and before hydration;
+- in the browser for every later payload — `navigate()`, `refresh()`, a server action — before that payload renders.
+
+Notes:
+
+- The client hook may be async. If a newer payload arrives while it is still running, the hook is called for the newer payload right away and the older payload is not rendered.
+- `state` is typed by the annotation on the hook's parameter; without one it is `unknown`. If you pass the app type explicitly, pass the state type too: `createAppConfig<MyApp, Session>(…)`. The state is `undefined` when the rsc entry declares no `onClientState` or returns `undefined`.
+- The hook does not run when the client entry starts only to list routes for `onRoutesPrerender`.
+- Keep the state in a store your components subscribe to. The data returned from `onAppStart`, which `useAppContext()` provides, is a place to hold that store.
+- The value is data: plain objects, arrays, `Date`, `Map`, `Set`. Class instances, functions and React elements are not supported. Treat it as read-only.
+
+The state is written into the document and its `.rsc` file. A prerendered page, or a response stored in a shared cache, delivers the same state to every visitor, so return per-user state only from responses that are rendered per request and not shared.
 
 ### Hydration
 
@@ -305,7 +353,7 @@ For browser back/forward, wire `popstate` yourself with the same `navigate`: `wi
 
 `prefetch(href)` warms a route's flight **before** the user commits to navigating — call it on link hover, focus, or when a link scrolls into view, then `navigate(href)` on click reuses the warm payload instead of issuing a fresh request, so the transition has nothing to wait for.
 
-It fetches the same flight `navigate` would and stores the **parsed** payload in a small in-memory cache keyed by URL (hash-stripped), so it helps even for private/`no-store` routes that an HTTP cache can't reuse. It never swaps the rendered tree — only `navigate` does that. Concurrent `prefetch` calls for the same href (and a `navigate` that lands while a prefetch is still in flight) share a single request; a `navigate` that consumes a cached payload evicts it. The cache is bounded and entries expire after a short TTL. Prefetch is best-effort: a failed prefetch is swallowed and evicts its entry, so the next `navigate` or `prefetch` retries cleanly. Server actions are never served from or written to this cache.
+It fetches the same flight `navigate` would and stores the **parsed** payload in a small in-memory cache keyed by URL (hash-stripped), so it helps even for private/`no-store` routes that an HTTP cache can't reuse. It never swaps the rendered tree — only `navigate` does that. Concurrent `prefetch` calls for the same href (and a `navigate` that lands while a prefetch is still in flight) share a single request; a `navigate` that consumes a cached payload evicts it. The cache is bounded and entries expire after a short TTL. Prefetch is best-effort: a failed prefetch is swallowed and evicts its entry, so the next `navigate` or `prefetch` retries cleanly. Server actions are never served from or written to this cache, and a server action's response drops every cached flight.
 
 #### Refresh
 

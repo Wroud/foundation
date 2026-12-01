@@ -4,10 +4,14 @@ import { createAppConfig } from "../../app/AppInstance.js";
 import type { IndexComponentContext } from "../IndexComponent.js";
 import type { ClientModuleLoaderHost } from "./client-module-loads.js";
 import type { RscPayload } from "./shared.js";
+import { deferred } from "../../tests/deferred.js";
 
 const flight = vi.hoisted(() => ({
   createFromReadableStream: vi.fn(),
   createFromFetch: vi.fn(),
+  callServer: undefined as
+    | ((id: string, args: unknown[]) => Promise<unknown>)
+    | undefined,
 }));
 const dom = vi.hoisted(() => ({
   hydrateRoot: vi.fn(),
@@ -17,7 +21,9 @@ const dom = vi.hoisted(() => ({
 vi.mock("@vitejs/plugin-rsc/browser", () => ({
   createFromReadableStream: flight.createFromReadableStream,
   createFromFetch: flight.createFromFetch,
-  setServerCallback: () => {},
+  setServerCallback: (callServer: typeof flight.callServer) => {
+    flight.callServer = callServer;
+  },
   createTemporaryReferenceSet: () => ({}),
   encodeReply: async () => "",
 }));
@@ -159,6 +165,140 @@ describe("hydrate", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(root.render).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the document's client state after app start and before hydration", async () => {
+    installLoader({});
+    flight.createFromReadableStream.mockResolvedValue({
+      ...payload,
+      state: { user: "ada" },
+    });
+    const order: string[] = [];
+    dom.hydrateRoot.mockImplementation(() => {
+      order.push("hydrate");
+      return { render: vi.fn(), unmount: vi.fn() };
+    });
+    const entry = createAppConfig(() => null, {
+      onAppStart: () => {
+        order.push("start");
+        return { base: "/" };
+      },
+      onClientState: async (_app, state) => {
+        await Promise.resolve();
+        order.push(`state:${JSON.stringify(state)}`);
+      },
+    });
+    await hydrate({ "": () => ({ default: entry }) });
+    expect(order).toEqual(["start", 'state:{"user":"ada"}', "hydrate"]);
+  });
+
+  it("renders only the newest payload when an earlier hook is still running", async () => {
+    installLoader({});
+    parsePayloadLoading();
+    const order: string[] = [];
+    const gate = deferred<void>();
+    let context: IndexComponentContext | undefined;
+    const entry = createAppConfig(() => null, {
+      onAppStart: (started) => {
+        context = started;
+        return { base: "/" };
+      },
+      onClientState: async (_app, state) => {
+        if (state === "action") {
+          await gate.promise;
+        }
+        order.push(`state:${state}`);
+      },
+    });
+    const render = vi.fn((_tree: unknown) => {
+      order.push("render");
+    });
+    dom.hydrateRoot.mockReturnValue({ render, unmount: vi.fn() });
+    await hydrate({ "": () => ({ default: entry }) });
+    order.length = 0;
+
+    flight.createFromFetch
+      .mockResolvedValueOnce({ ...payload, state: "action" })
+      .mockResolvedValueOnce({ ...payload, state: "refresh" });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+    cleanup.push(() => fetchSpy.mockRestore());
+
+    const action = flight.callServer!("id", []);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(order).toEqual([]);
+
+    await context!.refresh!();
+    expect(order).toEqual(["state:refresh", "render"]);
+
+    gate.resolve();
+    await action;
+    expect(order).toEqual(["state:refresh", "render", "state:action"]);
+  });
+
+  it("lets the state hook navigate without stalling the payload it is applying", async () => {
+    installLoader({});
+    parsePayloadLoading();
+    const order: string[] = [];
+    let context: IndexComponentContext | undefined;
+    const entry = createAppConfig(() => null, {
+      onAppStart: (started) => {
+        context = started;
+        return { base: "/" };
+      },
+      onClientState: async (_app, state) => {
+        order.push(`state:${state}`);
+        if (state === "signed-out") {
+          await context!.navigate!("/login");
+        }
+      },
+    });
+    const render = vi.fn((_tree: unknown) => {
+      order.push("render");
+    });
+    dom.hydrateRoot.mockReturnValue({ render, unmount: vi.fn() });
+    await hydrate({ "": () => ({ default: entry }) });
+    order.length = 0;
+
+    flight.createFromFetch
+      .mockResolvedValueOnce({ ...payload, state: "signed-out" })
+      .mockResolvedValueOnce({ ...payload, state: "login" });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+    cleanup.push(() => fetchSpy.mockRestore());
+
+    const settled = await Promise.race([
+      flight.callServer!("id", []).then(() => "settled"),
+      new Promise((resolve) => setTimeout(() => resolve("stalled"), 100)),
+    ]);
+    expect(settled).toBe("settled");
+    expect(order).toEqual(["state:signed-out", "state:login", "render"]);
+  });
+
+  it("drops prefetched payloads once a server action has been applied", async () => {
+    installLoader({});
+    parsePayloadLoading();
+    let context: IndexComponentContext | undefined;
+    const entry = createAppConfig(() => null, {
+      onAppStart: (started) => {
+        context = started;
+        return { base: "/" };
+      },
+    });
+    await hydrate({ "": () => ({ default: entry }) });
+
+    flight.createFromFetch.mockResolvedValue(payload);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+    cleanup.push(() => fetchSpy.mockRestore());
+
+    await context!.prefetch!("/account");
+    await flight.callServer!("id", []);
+    await context!.navigate!("/account");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 
   it("routes a failed app entry import through the same gate", async () => {

@@ -3,6 +3,16 @@
 
 All notable changes to this project will be documented in this file.
 
+<!-- version:7.12.0 -->
+## 7.12.0 (2026-12-01)
+
+[Compare changes](https://github.com/Wroud/foundation/compare/vite-plugin-ssg-v7.11.2...vite-plugin-ssg-v7.12.0)
+
+<!-- changelog -->
+### ✨ Features
+
+- hand server state to the client app with onClientState ([4a8f0b2](https://github.com/Wroud/foundation/commit/4a8f0b2))
+
 <!-- version:7.11.2 -->
 ## 7.11.2 (2026-11-26)
 

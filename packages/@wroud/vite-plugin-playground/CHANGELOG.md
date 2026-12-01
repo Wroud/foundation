@@ -3,6 +3,16 @@
 
 All notable changes to this project will be documented in this file.
 
+<!-- version:1.2.0 -->
+## 1.2.0 (2026-12-01)
+
+[Compare changes](https://github.com/Wroud/foundation/compare/vite-plugin-playground-v1.1.1...vite-plugin-playground-v1.2.0)
+
+<!-- changelog -->
+### ✨ Features
+
+- persist the selected theme across reloads ([07c769e](https://github.com/Wroud/foundation/commit/07c769e))
+
 <!-- version:1.1.1 -->
 ## 1.1.1 (2026-11-26)
 

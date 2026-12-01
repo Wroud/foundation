@@ -1,7 +1,6 @@
 import { HomeLink } from "./components/HomeLink.js";
 import { StoriesTree } from "./components/StoriesTree.js";
 interface Props {
-  switchTheme: () => void;
   activeNodeId: string | null;
   ref: React.Ref<HTMLDivElement>;
 }

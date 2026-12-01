@@ -2,15 +2,14 @@ import type { DialogStore } from "@ariakit/react";
 import { HomeLink } from "./components/HomeLink.js";
 import { PlaygroundRoutes } from "@wroud/playground";
 import { useNavigation } from "@wroud/playground-react/views";
+import { toggleTheme } from "./theme.js";
 
 interface Props {
-  theme: string;
-  switchTheme: () => void;
   dialog: DialogStore;
   isDialogOpen: boolean;
 }
 
-export function TopAppBar({ theme, switchTheme, dialog, isDialogOpen }: Props) {
+export function TopAppBar({ dialog, isDialogOpen }: Props) {
   const navigation = useNavigation();
   return (
     <div
@@ -145,8 +144,8 @@ export function TopAppBar({ theme, switchTheme, dialog, isDialogOpen }: Props) {
           <button
             type="button"
             className="twp:flex twp:h-6 twp:w-6 twp:items-center twp:justify-center twp:rounded-md twp:transition twp:hover:bg-zinc-900/5 twp:dark:hover:bg-white/5"
-            aria-label={`Switch to ${theme} theme`}
-            onClick={switchTheme}
+            aria-label="Toggle theme"
+            onClick={toggleTheme}
           >
             <svg
               viewBox="0 0 20 20"

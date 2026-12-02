@@ -74,6 +74,7 @@ export async function hydrate<T extends IAppContext>(
       navigate,
       prefetch,
       refresh,
+      invalidate,
     };
     app = module && toAppInstance(module.default);
     appStartData =
@@ -133,9 +134,12 @@ export async function hydrate<T extends IAppContext>(
     return returnValue?.data;
   }
 
-  function fetchFlight(url: URL): Promise<RscPayload> {
+  async function fetchFlight(
+    url: URL,
+    signal: AbortSignal,
+  ): Promise<RscPayload> {
     return createFromFetch<RscPayload>(
-      fetch(createRscRenderRequest(url.href)).then((response) => {
+      fetch(createRscRenderRequest(url.href), { signal }).then((response) => {
         const isFlight = response.headers
           .get("content-type")
           ?.startsWith("text/x-component");

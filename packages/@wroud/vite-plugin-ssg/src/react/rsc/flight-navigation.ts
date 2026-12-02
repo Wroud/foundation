@@ -3,7 +3,7 @@ import type { RscPayload } from "./shared.js";
 export type FlightPromise = Promise<RscPayload>;
 
 export interface FlightNavigationOptions {
-  fetchFlight: (url: URL) => FlightPromise;
+  fetchFlight: (url: URL, signal: AbortSignal) => FlightPromise;
   update: (payload: RscPayload, url: URL) => void | Promise<void>;
   resolveBase?: () => string;
   maxEntries?: number;
@@ -21,8 +21,13 @@ export interface FlightNavigation {
 const DEFAULT_MAX_ENTRIES = 8;
 const DEFAULT_TTL = 30_000;
 
-interface CacheEntry {
+interface Flight {
   payload: FlightPromise;
+  controller: AbortController;
+}
+
+interface CacheEntry {
+  flight: Flight;
   expires: number;
 }
 
@@ -48,7 +53,12 @@ export function createFlightNavigation(
     return { url, key: key.href };
   }
 
-  function read(key: string): FlightPromise | undefined {
+  function request(url: URL): Flight {
+    const controller = new AbortController();
+    return { payload: fetchFlight(url, controller.signal), controller };
+  }
+
+  function read(key: string): Flight | undefined {
     const entry = cache.get(key);
     if (!entry) {
       return undefined;
@@ -57,12 +67,18 @@ export function createFlightNavigation(
       cache.delete(key);
       return undefined;
     }
-    return entry.payload;
+    return entry.flight;
   }
 
-  function store(key: string, payload: FlightPromise): void {
+  function take(key: string): Flight | undefined {
+    const flight = read(key);
     cache.delete(key);
-    cache.set(key, { payload, expires: now() + ttl });
+    return flight;
+  }
+
+  function store(key: string, flight: Flight): void {
+    cache.delete(key);
+    cache.set(key, { flight, expires: now() + ttl });
     while (cache.size > maxEntries) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) {
@@ -70,44 +86,50 @@ export function createFlightNavigation(
       }
       cache.delete(oldest);
     }
-    payload.catch(() => {
-      if (cache.get(key)?.payload === payload) {
+    flight.payload.catch(() => {
+      if (cache.get(key)?.flight === flight) {
         cache.delete(key);
       }
     });
   }
 
-  let requestIndex = 0;
+  let pending: Flight | undefined;
 
   async function navigate(href?: string): Promise<void> {
     const { url, key } = resolve(href);
-    const request = ++requestIndex;
-    const cached = read(key);
-    if (cached) {
-      cache.delete(key);
-    }
-    const next = await (cached ?? fetchFlight(url));
-    if (requestIndex !== request) {
+    pending?.controller.abort();
+    const flight = take(key) ?? request(url);
+    pending = flight;
+    await flight.payload.catch(() => {});
+    if (pending !== flight) {
       return;
     }
-    await update(next, url);
+    pending = undefined;
+    if (flight.controller.signal.aborted) {
+      return navigate(url.href);
+    }
+    await update(await flight.payload, url);
   }
 
   async function prefetch(href?: string): Promise<void> {
     const { url, key } = resolve(href);
-    let payload = read(key);
-    if (!payload) {
-      payload = fetchFlight(url);
-      store(key, payload);
+    let flight = read(key);
+    if (!flight) {
+      flight = request(url);
+      store(key, flight);
     }
     try {
-      await payload;
+      await flight.payload;
     } catch {
       return;
     }
   }
 
   function invalidate(): void {
+    pending?.controller.abort();
+    for (const { flight } of cache.values()) {
+      flight.controller.abort();
+    }
     cache.clear();
   }
 

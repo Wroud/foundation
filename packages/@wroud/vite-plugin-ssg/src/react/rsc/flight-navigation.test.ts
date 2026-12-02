@@ -12,8 +12,14 @@ function makePayload(id: string): RscPayload {
   return { root: id, context: {}, mount: "" };
 }
 
+function untilAborted(signal: AbortSignal): FlightPromise {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+}
+
 function makeNav(
-  fetchFlight: (url: URL) => FlightPromise,
+  fetchFlight: (url: URL, signal: AbortSignal) => FlightPromise,
   overrides: Partial<Parameters<typeof createFlightNavigation>[0]> = {},
 ) {
   const update = vi.fn<(payload: RscPayload, url: URL) => void>();
@@ -99,6 +105,122 @@ describe("createFlightNavigation", () => {
     expect(fetchFlight).toHaveBeenCalledTimes(3);
   });
 
+  it("invalidate drops cached flights without fetching", async () => {
+    const fetchFlight = vi.fn(async (url: URL) =>
+      makePayload(`${url.pathname}#${fetchFlight.mock.calls.length}`),
+    );
+    const { navigate, prefetch, invalidate, update } = makeNav(fetchFlight);
+
+    await prefetch("/login");
+    invalidate();
+    expect(fetchFlight).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+
+    await navigate("/login");
+    expect(fetchFlight).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledWith(
+      makePayload("/login#2"),
+      expect.any(URL),
+    );
+  });
+
+  it.each(["fetched", "prefetched"])(
+    "invalidate aborts and restarts a navigate waiting for a %s flight",
+    async (source) => {
+      const signals: AbortSignal[] = [];
+      const fresh = makePayload("signed-in");
+      const fetchFlight = vi.fn((_url: URL, signal: AbortSignal) => {
+        signals.push(signal);
+        return signals.length === 1
+          ? untilAborted(signal)
+          : Promise.resolve(fresh);
+      });
+      const { navigate, prefetch, invalidate, update } = makeNav(fetchFlight);
+
+      if (source === "prefetched") {
+        prefetch("/account");
+      }
+      const navigation = navigate("/account");
+      invalidate();
+      await navigation;
+
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith(fresh, new URL("/account", BASE));
+    },
+  );
+
+  it("invalidate followed by navigate requests only the new location", async () => {
+    const signals: AbortSignal[] = [];
+    const login = makePayload("login");
+    const fetchFlight = vi.fn((url: URL, signal: AbortSignal) => {
+      signals.push(signal);
+      return url.pathname === "/login"
+        ? Promise.resolve(login)
+        : untilAborted(signal);
+    });
+    const { navigate, prefetch, invalidate, update } = makeNav(fetchFlight);
+
+    const warming = prefetch("/other");
+    const left = navigate("/account");
+    invalidate();
+    await Promise.all([warming, left, navigate("/login")]);
+
+    expect(fetchFlight.mock.calls.map(([url]) => url.pathname)).toEqual([
+      "/other",
+      "/account",
+      "/login",
+    ]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(login, expect.any(URL));
+  });
+
+  it("a newer navigate aborts the one it supersedes", async () => {
+    const signals: AbortSignal[] = [];
+    const fetchFlight = vi.fn((_url: URL, signal: AbortSignal) => {
+      signals.push(signal);
+      return signals.length === 1
+        ? untilAborted(signal)
+        : Promise.resolve(makePayload("b"));
+    });
+    const { navigate, update } = makeNav(fetchFlight);
+
+    await Promise.all([navigate("/a"), navigate("/b")]);
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("never aborts a flight that has been handed to update", async () => {
+    const signals: AbortSignal[] = [];
+    const fetchFlight = vi.fn(async (_url: URL, signal: AbortSignal) => {
+      signals.push(signal);
+      return makePayload("page");
+    });
+    const { navigate, invalidate } = makeNav(fetchFlight);
+
+    await navigate("/a");
+    invalidate();
+    await navigate("/b");
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+  });
+
+  it("a navigate that is still the newest rejects when its fetch fails", async () => {
+    const fetchFlight = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const { navigate, update } = makeNav(fetchFlight);
+
+    await expect(navigate("/account")).rejects.toThrow("offline");
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("dedupes concurrent prefetch calls for the same href", async () => {
     const d = deferred<RscPayload>();
     const fetchFlight = vi.fn(() => d.promise);
@@ -161,7 +283,7 @@ describe("createFlightNavigation", () => {
     expect(update).toHaveBeenCalledWith(good, expect.any(URL));
   });
 
-  it("keeps the last-write-wins race guard: rapid navigations render only the latest", async () => {
+  it("keeps the last-write-wins race guard: rapid navigations render only the latest, and superseded ones resolve even when their fetch fails", async () => {
     const dA = deferred<RscPayload>();
     const dB = deferred<RscPayload>();
     const dC = deferred<RscPayload>();
@@ -176,11 +298,10 @@ describe("createFlightNavigation", () => {
     const b = navigate("/b");
     const c = navigate("/c");
 
-    const pa = makePayload("a");
     const pb = makePayload("b");
     const pc = makePayload("c");
     dC.resolve(pc);
-    dA.resolve(pa);
+    dA.reject(new Error("offline"));
     dB.resolve(pb);
     await Promise.all([a, b, c]);
 

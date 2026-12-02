@@ -298,16 +298,16 @@ Each mount is a separate app:
 - It has its own `onAppStart`, `onAppStop`, `onResponse`, middleware and `useAppContext()` data.
 - `context.base` is the mount base, for example `/site/admin/` with `base: "/site/"`. `useBase()`, `<Link>` and `<Script>` use it.
 - Routes returned from `onRoutesPrerender` are relative to the mount: `"/users"` is written to `site/admin/users.html`.
-- `navigate()`, `prefetch()` and `refresh()` work inside the mount. A link into another mount is a full page load.
+- `navigate()`, `prefetch()`, `refresh()` and `invalidate()` work inside the mount. A link into another mount is a full page load.
 - Its code is loaded only for requests under its path, on the server and in the browser.
 
 ### Client navigation (optional)
 
 By default, links are plain full-page loads — the plugin installs **no** global click or history handlers, so it never conflicts with your own router. To opt into streaming flight transitions, use the `navigate` function the plugin hands your app.
 
-`navigate(href)` only fetches that route's RSC payload and swaps the rendered tree in place — it does **not** touch the URL or history. You (or your router) own history; call `navigate()` to update the content. Its returned promise **rejects** if the flight fetch fails (including when it consumes a prefetch that failed), so catch it and fall back to a full-page load — as the example below does.
+`navigate(href)` only fetches that route's RSC payload and swaps the rendered tree in place — it does **not** touch the URL or history. You (or your router) own history; call `navigate()` to update the content. Its returned promise **rejects** if the flight fetch fails (including when it consumes a prefetch that failed), so catch it and fall back to a full-page load — as the example below does. A later `navigate()` or `refresh()` aborts a call still waiting for its flight; the aborted call resolves without rendering.
 
-`navigate`, `prefetch` and `refresh` are delivered through `context.navigate` / `context.prefetch` / `context.refresh` — the same `context` your `onAppStart` receives. They exist only in the browser (they are `undefined` during SSR, where there is nothing to navigate), so capture them in your app data and let any component reach them via `useAppContext()`:
+`navigate`, `prefetch`, `refresh` and `invalidate` are delivered through `context.navigate` / `context.prefetch` / `context.refresh` / `context.invalidate` — the same `context` your `onAppStart` receives. They exist only in the browser (they are `undefined` during SSR, where there is nothing to navigate), so capture them in your app data and let any component reach them via `useAppContext()`:
 
 ```tsx
 import { createAppConfig } from "@wroud/vite-plugin-ssg/app";
@@ -319,6 +319,7 @@ export default createAppConfig(Index, {
     navigate: context.navigate,
     prefetch: context.prefetch,
     refresh: context.refresh,
+    invalidate: context.invalidate,
   }),
   onRoutesPrerender: () => ["/", "/about"],
 });
@@ -353,17 +354,25 @@ For browser back/forward, wire `popstate` yourself with the same `navigate`: `wi
 
 `prefetch(href)` warms a route's flight **before** the user commits to navigating — call it on link hover, focus, or when a link scrolls into view, then `navigate(href)` on click reuses the warm payload instead of issuing a fresh request, so the transition has nothing to wait for.
 
-It fetches the same flight `navigate` would and stores the **parsed** payload in a small in-memory cache keyed by URL (hash-stripped), so it helps even for private/`no-store` routes that an HTTP cache can't reuse. It never swaps the rendered tree — only `navigate` does that. Concurrent `prefetch` calls for the same href (and a `navigate` that lands while a prefetch is still in flight) share a single request; a `navigate` that consumes a cached payload evicts it. The cache is bounded and entries expire after a short TTL. Prefetch is best-effort: a failed prefetch is swallowed and evicts its entry, so the next `navigate` or `prefetch` retries cleanly. Server actions are never served from or written to this cache, and a server action's response drops every cached flight.
+It fetches the same flight `navigate` would and stores the **parsed** payload in a small in-memory cache keyed by URL (hash-stripped), so it helps even for private/`no-store` routes that an HTTP cache can't reuse. It never swaps the rendered tree — only `navigate` does that. Concurrent `prefetch` calls for the same href (and a `navigate` that lands while a prefetch is still in flight) share a single request; a `navigate` that consumes a cached payload evicts it. The cache is bounded and entries expire after a short TTL. Prefetch is best-effort: a failed prefetch is swallowed and evicts its entry, so the next `navigate` or `prefetch` retries cleanly. Server actions are never served from or written to this cache, and a server action's response calls `invalidate()`.
 
-#### Refresh
+#### Refresh and invalidate
 
-`refresh()` re-renders the current page from the server after its data changed. It drops every cached flight, including prefetches still in flight, fetches a new flight for `location.href`, and renders it in a transition. It does not touch the URL or history. Like `navigate`, its promise rejects if the fetch fails.
+`refresh()` re-renders the current page from the server after its data changed: it calls `invalidate()`, then fetches a new flight for `location.href` and renders it in a transition. It does not touch the URL or history. Like `navigate`, its promise rejects if the fetch fails.
 
 ```ts
 const { refresh } = useAppContext<{ refresh?: () => Promise<void> }>();
 
 await saveSettings(values);
 await refresh?.();
+```
+
+`invalidate()` drops every cached flight, including prefetches still in flight, without fetching anything. The next `navigate()` or `prefetch()` fetches a new flight. A `navigate()` still waiting for its flight aborts that request and fetches again. Use it instead of `refresh()` when the change that made cached flights stale also sends the app to another URL, such as a sign-in that redirects. Call `invalidate()` before `navigate()`; in the other order the new page is requested twice:
+
+```ts
+applySession(state);
+invalidate?.();
+await navigate?.("/account");
 ```
 
 ### Server actions (optional)

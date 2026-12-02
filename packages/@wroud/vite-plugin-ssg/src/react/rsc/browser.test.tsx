@@ -167,6 +167,31 @@ describe("hydrate", () => {
     expect(root.render).toHaveBeenCalledTimes(1);
   });
 
+  it("exposes invalidate, which drops prefetched payloads without fetching", async () => {
+    installLoader({});
+    parsePayloadLoading();
+    let context: IndexComponentContext | undefined;
+    const entry = createAppConfig(() => null, {
+      onAppStart: (started) => {
+        context = started;
+        return { base: "/" };
+      },
+    });
+    await hydrate({ "": () => ({ default: entry }) });
+
+    flight.createFromFetch.mockResolvedValue(payload);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+    cleanup.push(() => fetchSpy.mockRestore());
+
+    await context!.prefetch!("/login");
+    context!.invalidate!();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await context!.navigate!("/login");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("applies the document's client state after app start and before hydration", async () => {
     installLoader({});
     flight.createFromReadableStream.mockResolvedValue({
@@ -299,6 +324,81 @@ describe("hydrate", () => {
     await flight.callServer!("id", []);
     await context!.navigate!("/account");
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits for a flight whose then() returns nothing, as React's does", async () => {
+    installLoader({});
+    parsePayloadLoading();
+    let context: IndexComponentContext | undefined;
+    const entry = createAppConfig(() => null, {
+      onAppStart: (started) => {
+        context = started;
+        return { base: "/" };
+      },
+    });
+    await hydrate({ "": () => ({ default: entry }) });
+    const root = dom.hydrateRoot.mock.results[0]!.value;
+
+    const account = deferred<RscPayload>();
+    const reactPromise = Object.create(Promise.prototype, {
+      then: {
+        value: (...handlers: Parameters<Promise<RscPayload>["then"]>) => {
+          account.promise.then(...handlers);
+        },
+      },
+    });
+    flight.createFromFetch
+      .mockReturnValueOnce(reactPromise)
+      .mockResolvedValueOnce({ ...payload, root: "login" });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+    cleanup.push(() => fetchSpy.mockRestore());
+
+    const superseded = context!.navigate!("/account");
+    await new Promise((resolve) => setTimeout(resolve));
+    await context!.navigate!("/login");
+    account.resolve({ ...payload, root: "account" });
+    await superseded;
+
+    const { signal } = fetchSpy.mock.calls[0]![1]!;
+    expect(signal!.aborted).toBe(true);
+    expect(root.render).toHaveBeenCalledTimes(1);
+    expect(root.render.mock.calls[0]![0].props.children).toBe("login");
+  });
+
+  it("refetches a navigation still in flight when a server action is applied", async () => {
+    installLoader({});
+    parsePayloadLoading();
+    let context: IndexComponentContext | undefined;
+    const entry = createAppConfig(() => null, {
+      onAppStart: (started) => {
+        context = started;
+        return { base: "/" };
+      },
+    });
+    await hydrate({ "": () => ({ default: entry }) });
+    const root = dom.hydrateRoot.mock.results[0]!.value;
+
+    const beforeAction = deferred<RscPayload>();
+    const afterAction = { ...payload, root: "after-action" };
+    flight.createFromFetch
+      .mockReturnValueOnce(beforeAction.promise)
+      .mockResolvedValueOnce(payload)
+      .mockResolvedValueOnce(afterAction);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response());
+    cleanup.push(() => fetchSpy.mockRestore());
+
+    const navigation = context!.navigate!("/list");
+    await flight.callServer!("id", []);
+    beforeAction.resolve({ ...payload, root: "before-action" });
+    await navigation;
+
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(root.render).toHaveBeenCalledTimes(2);
+    expect(root.render.mock.calls[1]![0].props.children).toBe("after-action");
   });
 
   it("routes a failed app entry import through the same gate", async () => {

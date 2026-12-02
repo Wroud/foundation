@@ -8,6 +8,7 @@ export interface IndexComponentContext {
   navigate?: (href: string) => Promise<void>;
   prefetch?: (href: string) => Promise<void>;
   refresh?: () => Promise<void>;
+  invalidate?: () => void;
 }
 
 export interface IndexComponentProps {

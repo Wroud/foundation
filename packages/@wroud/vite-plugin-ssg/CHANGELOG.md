@@ -3,6 +3,16 @@
 
 All notable changes to this project will be documented in this file.
 
+<!-- version:7.13.0 -->
+## 7.13.0 (2026-12-02)
+
+[Compare changes](https://github.com/Wroud/foundation/compare/vite-plugin-ssg-v7.12.0...vite-plugin-ssg-v7.13.0)
+
+<!-- changelog -->
+### ✨ Features
+
+- add invalidate() and abort flights that are no longer needed ([201cb39](https://github.com/Wroud/foundation/commit/201cb39))
+
 <!-- version:7.12.0 -->
 ## 7.12.0 (2026-12-01)
 

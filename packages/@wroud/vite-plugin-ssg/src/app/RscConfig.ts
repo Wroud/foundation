@@ -5,8 +5,8 @@ import type {
 import type { IAppContext } from "./IAppContext.js";
 import type { IRscResponseMetadata } from "./IResponseMetadata.js";
 
-interface IRscInitializer<T extends IAppContext> {
-  (context: IndexComponentContext): T | Promise<T>;
+interface IRscInitializer<T extends IAppContext, TLocals> {
+  (context: IndexComponentContext, locals: TLocals | undefined): T | Promise<T>;
 }
 
 interface IRscResponse<T extends IAppContext> {
@@ -34,25 +34,28 @@ export type RequestHandler = (request: Request) => Response | Promise<Response>;
 
 export type RequestMiddleware = (next: RequestHandler) => RequestHandler;
 
-export interface IRscConfigOptions<T extends IAppContext> {
+export interface IRscConfigOptions<T extends IAppContext, TLocals = unknown> {
   middleware?: RequestMiddleware[];
-  onAppStart?: IRscInitializer<T>;
+  onAppStart?: IRscInitializer<T, TLocals>;
   onRoutesPrerender?: IRscRoutesPrerender<NoInfer<T>>;
   onResponse?: IRscResponse<NoInfer<T>>;
   onClientState?: IRscClientState<NoInfer<T>>;
   onAppStop?: IRscFinalizer<NoInfer<T>>;
 }
 
-export class RscInstance<T extends IAppContext> {
+export class RscInstance<T extends IAppContext, TLocals = unknown> {
   root: RscEntryComponent<T>;
   readonly middleware: readonly RequestMiddleware[];
-  private onAppStart?: IRscInitializer<T>;
+  private onAppStart?: IRscInitializer<T, TLocals>;
   private onRoutesPrerender?: IRscRoutesPrerender<T>;
   private onResponse?: IRscResponse<T>;
   private onClientState?: IRscClientState<T>;
   private onAppStop?: IRscFinalizer<T>;
 
-  constructor(root: RscEntryComponent<T>, config?: IRscConfigOptions<T>) {
+  constructor(
+    root: RscEntryComponent<T>,
+    config?: IRscConfigOptions<T, TLocals>,
+  ) {
     this.root = root;
     this.middleware = config?.middleware ?? [];
     this.onAppStart = config?.onAppStart;
@@ -62,9 +65,9 @@ export class RscInstance<T extends IAppContext> {
     this.onAppStop = config?.onAppStop;
   }
 
-  async start(context: IndexComponentContext): Promise<T> {
+  async start(context: IndexComponentContext, locals?: TLocals): Promise<T> {
     if (this.onAppStart) {
-      return await this.onAppStart(context);
+      return await this.onAppStart(context, locals);
     }
     return { base: context.base ?? "/" } as T;
   }
@@ -90,15 +93,15 @@ export class RscInstance<T extends IAppContext> {
   }
 }
 
-export function createRscConfig<T extends IAppContext>(
+export function createRscConfig<T extends IAppContext, TLocals = unknown>(
   root: RscEntryComponent<T>,
-  config?: IRscConfigOptions<T>,
-): RscInstance<T> {
+  config?: IRscConfigOptions<T, TLocals>,
+): RscInstance<T, TLocals> {
   return new RscInstance(root, config);
 }
 
 export function toRscInstance(
-  value: RscEntryComponent | RscInstance<any>,
-): RscInstance<any> {
+  value: RscEntryComponent | RscInstance<any, any>,
+): RscInstance<any, any> {
   return value instanceof RscInstance ? value : new RscInstance(value);
 }

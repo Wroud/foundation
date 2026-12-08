@@ -5,6 +5,10 @@ import type { RequestMiddleware, RscEntryProps } from "@wroud/vite-plugin-ssg";
 import { touch } from "./actions.js";
 import { ssrCounts } from "./ssr-counts.js";
 
+interface HostLocals {
+  visitor: string;
+}
+
 const storage = new AsyncLocalStorage<string>();
 const gates = new Map<
   string,
@@ -93,7 +97,7 @@ async function RscRoot({ context, children }: RscEntryProps) {
 
 export default createRscConfig(RscRoot, {
   middleware: [outer, inner, contextMiddleware],
-  onAppStart: async (context) => {
+  onAppStart: async (context, locals: HostLocals | undefined) => {
     starts++;
     if (new URL(context.href!).pathname === "/slow") {
       let resolve!: () => void;
@@ -112,6 +116,7 @@ export default createRscConfig(RscRoot, {
       id: storage.getStore() ?? "none",
       nonce: context.cspNonce,
       user: context.headers?.["x-user"],
+      visitor: locals?.visitor,
       declaredHref:
         new URL(context.href!).pathname === "/shared"
           ? "/shared?declared=1"
@@ -124,6 +129,7 @@ export default createRscConfig(RscRoot, {
       "x-enter": app.enter,
       "x-context": app.id,
       "x-nonce": app.nonce ?? "",
+      "x-visitor": app.visitor ?? "",
     },
   }),
   onClientState: (app) =>

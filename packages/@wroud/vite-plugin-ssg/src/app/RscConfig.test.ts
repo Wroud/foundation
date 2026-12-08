@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, expectTypeOf } from "vitest";
 import type {
   IndexComponentContext,
   RscEntryComponent,
@@ -74,6 +74,34 @@ describe("RscInstance lifecycle", () => {
     expect(
       await createRscConfig(root).getClientState({ base: "/" }),
     ).toBeUndefined();
+  });
+
+  it("passes the locals of a request to onAppStart", async () => {
+    interface Locals {
+      user: string;
+    }
+    const rsc = createRscConfig(root, {
+      onAppStart: (context, locals: Locals | undefined) => ({
+        base: context.base ?? "/",
+        user: locals?.user,
+      }),
+    });
+
+    expectTypeOf(rsc.start).parameter(1).toEqualTypeOf<Locals | undefined>();
+    const withLocals = await rsc.start(ctx("http://x/a"), { user: "ada" });
+    const withoutLocals = await rsc.start(ctx("http://x/a"));
+
+    expect(withLocals.user).toBe("ada");
+    expect(withoutLocals.user).toBeUndefined();
+  });
+
+  it("types locals as unknown when onAppStart does not annotate them", () => {
+    createRscConfig(root, {
+      onAppStart: (context, locals) => {
+        expectTypeOf(locals).toBeUnknown();
+        return { base: context.base ?? "/" };
+      },
+    });
   });
 
   it("gives concurrent requests independent app instances", async () => {

@@ -274,26 +274,29 @@ describe.each(["development", "production"])("HTTP middleware (%s)", (mode) => {
   );
 
   if (mode === "production") {
-    it("forwards per-request nonce and settled options after replacement without concurrent leakage", async () => {
+    it("forwards per-request options after replacement without concurrent leakage", async () => {
       const id = "settled";
       let resolved = false;
       const pending = request(
         "/rewrite?target=/slow",
         { headers: { "x-id": id } },
-        { cspNonce: "nonce-first", settled: true },
+        { cspNonce: "nonce-first", settled: true, locals: { visitor: "ada" } },
       ).then((response) => {
         resolved = true;
         return response;
       });
       const other = await request("/rewrite", undefined, {
         cspNonce: "nonce-second",
+        locals: { visitor: "bob" },
       });
+      expect(other.headers.get("x-visitor")).toBe("bob");
       expect(other.headers.get("x-nonce")).toBe("nonce-second");
       expect(other.headers.get("x-ssr-nonce")).toBe("nonce-second");
       expect(await other.text()).toContain('nonce="nonce-second"');
       expect(resolved).toBe(false);
       await request("/release?id=replacement");
       const response = await pending;
+      expect(response.headers.get("x-visitor")).toBe("ada");
       expect(response.headers.get("x-nonce")).toBe("nonce-first");
       expect(response.headers.get("x-ssr-nonce")).toBe("nonce-first");
       const html = await response.text();
@@ -306,10 +309,17 @@ describe.each(["development", "production"])("HTTP middleware (%s)", (mode) => {
       const response = await request(
         "/rewrite",
         { headers: { rsc: "1" } },
-        { cspNonce: "nonce-flight", settled: true },
+        {
+          cspNonce: "nonce-flight",
+          settled: true,
+          locals: { visitor: "ada", secret: "host-secret" },
+        },
       );
       expect(response.headers.get("x-nonce")).toBe("nonce-flight");
-      expect(await response.text()).toContain('"cspNonce":"nonce-flight"');
+      expect(response.headers.get("x-visitor")).toBe("ada");
+      const body = await response.text();
+      expect(body).toContain('"cspNonce":"nonce-flight"');
+      expect(body).not.toContain("host-secret");
     });
 
     it("writes the href declared by onResponse when prerendering", async () => {

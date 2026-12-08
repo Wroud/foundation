@@ -503,6 +503,37 @@ type RequestMiddleware = (next: RequestHandler) => RequestHandler;
 
 Both types are exported from `@wroud/vite-plugin-ssg` and `@wroud/vite-plugin-ssg/app`. Middleware can replace requests, return responses directly, modify responses, catch downstream errors, and establish asynchronous request context.
 
+### Request locals
+
+A host that calls `runtime.handler` can pass a value it resolved for the request, such as the user it read from a session cookie:
+
+```ts
+const response = await runtime.handler(request, {
+  locals: { user: await verifySession(request) },
+});
+```
+
+The rsc entry receives it as the second argument of `onAppStart`:
+
+```tsx
+interface Locals {
+  user?: User;
+}
+
+export default createRscConfig(RscRoot, {
+  onAppStart: async (context, locals: Locals | undefined) => ({
+    base: context.base ?? "/",
+    user: locals?.user ?? (await loadUser(context.headers)),
+  }),
+});
+```
+
+- `locals` is `undefined` when the caller passes none: in Vite development, while prerendering and while listing routes.
+- It is typed by the annotation on the parameter; without one it is `unknown`. If you pass the app type explicitly, pass the locals type too: `createRscConfig<MyApp, Locals>(…)`.
+- It is not part of `context` and is not sent to the client entry or the browser. To send part of it to the client app, return that part from `onClientState`.
+- Middleware and server actions do not receive it, and middleware that replaces the request does not change it. A server action runs before `onAppStart`, so a check that `onAppStart` makes on `locals` does not guard the action.
+- On the host, `SsgRuntime<Locals>` and `SsgRequestOptions<Locals>` from `@wroud/vite-plugin-ssg/react/rsc/server-rsc` type the option.
+
 ## CSP
 
 Set Vite's [`html.cspNonce`](https://vite.dev/config/shared-options.html#html-cspnonce) and the plugin applies it everywhere a nonce is needed, in dev and in build output:

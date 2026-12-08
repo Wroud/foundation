@@ -46,7 +46,7 @@ import type { IAppContext } from "../../app.js";
 
 export interface SsgMountModules<T extends IAppContext = IAppContext> {
   Index?: IndexComponent;
-  rsc?: RscEntryComponent | RscInstance<T>;
+  rsc?: RscEntryComponent | RscInstance<T, any>;
   css?: React.ReactNode;
 }
 
@@ -60,15 +60,16 @@ export interface SsgRuntimeOptions {
   cspNonce?: string;
 }
 
-export interface SsgRequestOptions {
+export interface SsgRequestOptions<TLocals = unknown> {
   cspNonce?: string;
   settled?: boolean;
+  locals?: TLocals;
 }
 
-export interface SsgRuntime {
+export interface SsgRuntime<TLocals = unknown> {
   handler: (
     request: Request,
-    requestOptions?: SsgRequestOptions,
+    requestOptions?: SsgRequestOptions<TLocals>,
   ) => Promise<Response>;
   getStaticPaths: () => Promise<string[]>;
   handleSsg: (request: Request) => Promise<{
@@ -204,9 +205,10 @@ export function createSsgRuntime<T extends IAppContext>(
     signal: AbortSignal,
     tracker: RenderErrorTracker,
     action?: ActionOutcome,
+    locals?: unknown,
   ): Promise<FlightRender> {
     const { rscApp, Index, css } = await table.load(mount);
-    const app = await rscApp.start(requestContext);
+    const app = await rscApp.start(requestContext, locals);
 
     let stopped = false;
     async function stopApp() {
@@ -343,6 +345,7 @@ export function createSsgRuntime<T extends IAppContext>(
         request.signal,
         tracker,
         action,
+        requestOptions?.locals,
       );
       const { stream: rscStream, response: rscResponse } = flight;
 

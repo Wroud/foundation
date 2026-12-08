@@ -3,6 +3,16 @@
 
 All notable changes to this project will be documented in this file.
 
+<!-- version:7.14.0 -->
+## 7.14.0 (2026-12-08)
+
+[Compare changes](https://github.com/Wroud/foundation/compare/vite-plugin-ssg-v7.13.0...vite-plugin-ssg-v7.14.0)
+
+<!-- changelog -->
+### ✨ Features
+
+- pass host locals to the rsc onAppStart ([7e887d5](https://github.com/Wroud/foundation/commit/7e887d5))
+
 <!-- version:7.13.0 -->
 ## 7.13.0 (2026-12-02)
 

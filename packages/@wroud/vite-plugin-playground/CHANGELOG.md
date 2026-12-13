@@ -3,6 +3,25 @@
 
 All notable changes to this project will be documented in this file.
 
+<!-- version:2.0.0 -->
+## 2.0.0 (2026-12-13)
+
+[Compare changes](https://github.com/Wroud/foundation/compare/vite-plugin-playground-v1.2.0...vite-plugin-playground-v2.0.0)
+
+<!-- changelog -->
+### ⚠️  Breaking Changes
+
+- add stories search and fix story loader flash ([403e987](https://github.com/Wroud/foundation/commit/403e987))
+  - - Add a fuse.js search field above the stories tree in the sidebar and
+    <br>  drawer; the tree gets its own scroll container, active row highlight
+    <br>  and truncated names.
+    <br>- Show the story loader only after 300ms and fade it out on load, so
+    <br>  fast loads no longer flash a spinner; detect iframes that finished
+    <br>  loading before hydration.
+    <br>- Move IframeView, MarkdownView and Loader into the playground app so
+    <br>  their Tailwind classes are scanned by the stylesheet that owns them.
+  - @wroud/playground-react/views no longer exports
+
 <!-- version:1.2.0 -->
 ## 1.2.0 (2026-12-01)
 

@@ -4989,7 +4989,6 @@ __metadata:
     "@wroud/vite-plugin-ssg": "workspace:^"
     react: "npm:^19"
     react-dom: "npm:^19"
-    react-markdown: "npm:^10"
     rimraf: "npm:^6"
     typescript: "npm:^6"
     vitest: "npm:^3"
@@ -5222,6 +5221,7 @@ __metadata:
     "@wroud/tsconfig": "workspace:*"
     "@wroud/vite-plugin-ssg": "workspace:^"
     front-matter: "npm:^4"
+    fuse.js: "npm:^7"
     magic-string: "npm:^0"
     picomatch: "npm:^4"
     react: "npm:^19"
@@ -8092,6 +8092,13 @@ __metadata:
   dependencies:
     node-gyp: "npm:latest"
   conditions: os=darwin
+  languageName: node
+  linkType: hard
+
+"fuse.js@npm:^7":
+  version: 7.5.0
+  resolution: "fuse.js@npm:7.5.0"
+  checksum: 10c0/1fa51a66063b9b0579921ed1d774864e5e027719d3a4fdb469e6636befa4a9f2f7da626c07da757c6e1ef8a761c7bd3a217e6ecc8e16f0276e1a0f8dd941ff77
   languageName: node
   linkType: hard
 

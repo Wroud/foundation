@@ -1,5 +1,6 @@
 import type { IStory } from "@wroud/playground-react";
-import { IframeView, useStory } from "@wroud/playground-react/views";
+import { useStory } from "@wroud/playground-react/views";
+import { IframeView } from "./components/IframeView.js";
 import {
   StoryChannelContext,
   useHostChannel,

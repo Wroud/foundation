@@ -7,23 +7,17 @@ import { fetchStoryById, fetchDocById } from "@wroud/playground-react/registry";
 import { useMemo } from "react";
 import treeStyles from "@wroud/react-tree/styles.css?url";
 import { PlaygroundRoutes } from "@wroud/playground";
-import {
-  useDescribes,
-  useStories,
-  useNavigation,
-} from "@wroud/playground-react/views";
+import { useNavigation } from "@wroud/playground-react/views";
 
 interface Props {
-  root: string;
   activeNodeId: string | null;
+  query: string;
 }
 
-export function StoriesTree({ root, activeNodeId: activeStoryId }: Props) {
-  const nodeHeight = useCreateReactiveValue(() => 24, null, []);
+export function StoriesTree({ activeNodeId: activeStoryId, query }: Props) {
+  const nodeHeight = useCreateReactiveValue(() => 30, null, []);
   const navigation = useNavigation();
-  const describes = useDescribes(root);
-  const stories = useStories(root);
-  const treeData = useStoriesTreeData();
+  const treeData = useStoriesTreeData(query, activeStoryId);
 
   const handleClick = (nodeId: string, event?: React.MouseEvent) => {
     // Handle navigation for story nodes
@@ -67,8 +61,12 @@ export function StoriesTree({ root, activeNodeId: activeStoryId }: Props) {
     }
   }, [activeStoryId]);
 
-  if (describes.length === 0 && stories.length === 0) {
-    return null;
+  if (treeData.getChildren(treeData.rootId).length === 0) {
+    return query.trim() === "" ? null : (
+      <p className="twp:px-2 twp:py-6 twp:text-center twp:text-sm twp:text-zinc-500 twp:dark:text-zinc-400">
+        No stories match “{query.trim()}”
+      </p>
+    );
   }
 
   return (

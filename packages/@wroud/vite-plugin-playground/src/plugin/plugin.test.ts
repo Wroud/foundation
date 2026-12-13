@@ -106,6 +106,16 @@ describe("playground ssg build", () => {
     expect(html).toMatch(/<link[^>]*href="data:image\/svg\+xml/);
     expect(html).not.toContain('href="/data:');
   });
+
+  it("generates tailwind classes for the story loader", async () => {
+    const assets = await fs.readdir(path.join(distDir, "assets"));
+    const css = await Promise.all(
+      assets
+        .filter((file) => file.endsWith(".css"))
+        .map((file) => read(path.join("assets", file))),
+    );
+    expect(css.join("\n")).toContain(".twp\\:animate-spin");
+  });
 });
 
 describe("playground dev server", () => {

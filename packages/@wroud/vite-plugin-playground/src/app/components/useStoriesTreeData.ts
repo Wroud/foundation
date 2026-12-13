@@ -1,4 +1,5 @@
-import type { INodeState, ITreeData } from "@wroud/react-tree";
+import type { INode, INodeState, ITreeData } from "@wroud/react-tree";
+import Fuse from "fuse.js";
 import {
   useCallback,
   useMemo,
@@ -15,7 +16,102 @@ import {
 } from "@wroud/playground-react/registry";
 import { useStoriesListener } from "@wroud/playground-react/views";
 
-export function useStoriesTreeData(): ITreeData {
+const ROOT_ID = "/";
+
+function getTreeNode(id: string): INode {
+  const node = getRegistryNode(id);
+  if (!node) return { name: id };
+
+  switch (node.type) {
+    case "story": {
+      const story = fetchStoryById(id);
+      return {
+        name: story?.name ?? id,
+        tooltip: story?.options.description ?? undefined,
+        leaf: true,
+      };
+    }
+    case "doc":
+      return { name: fetchDocById(id)?.name ?? id, leaf: true };
+    case "describe":
+      return { name: fetchDescribeById(id)?.name ?? id, leaf: false };
+    default:
+      return { name: id, leaf: false };
+  }
+}
+
+function getTypePriority(type: string) {
+  switch (type) {
+    case "doc":
+      return 1;
+    case "story":
+      return 2;
+    case "describe":
+      return 3;
+    default:
+      return 4;
+  }
+}
+
+function getSortedChildren(id: string) {
+  return getRegistryChildren(id)
+    .sort((a, b) =>
+      a.type === b.type
+        ? a.id.localeCompare(b.id)
+        : getTypePriority(a.type) - getTypePriority(b.type),
+    )
+    .map((node) => node.id);
+}
+
+interface SearchEntry {
+  id: string;
+  name: string;
+  path: string;
+}
+
+function indexRegistry() {
+  const children = new Map<string, string[]>();
+  const entries: SearchEntry[] = [];
+  const visit = (id: string, parentPath: string) => {
+    const node = getTreeNode(id);
+    const path = id === ROOT_ID ? "" : `${parentPath} ${node.name}`.trim();
+    if (node.leaf) {
+      entries.push({ id, name: node.name, path });
+      return;
+    }
+    const ids = getSortedChildren(id);
+    children.set(id, ids);
+    ids.forEach((child) => visit(child, path));
+  };
+  visit(ROOT_ID, "");
+  const fuse = new Fuse(entries, {
+    keys: [{ name: "name", weight: 2 }, "path"],
+    threshold: 0.3,
+    ignoreLocation: true,
+    useExtendedSearch: true,
+  });
+  return { children, fuse };
+}
+
+function filterChildren(children: Map<string, string[]>, matches: Set<string>) {
+  const filtered = new Map<string, string[]>();
+  const visit = (id: string): boolean => {
+    const ids = children.get(id);
+    if (!ids) {
+      return matches.has(id);
+    }
+    const visible = ids.filter(visit);
+    filtered.set(id, visible);
+    return visible.length > 0;
+  };
+  visit(ROOT_ID);
+  return filtered;
+}
+
+export function useStoriesTreeData(
+  query: string,
+  activeNodeId: string | null,
+): ITreeData {
   const syncRef = useRef({});
   const [stateMap, setStateMap] = useState(() => new Map<string, INodeState>());
 
@@ -28,107 +124,63 @@ export function useStoriesTreeData(): ITreeData {
   }, []);
 
   const dataSync = useSyncExternalStore(addListener, getCallback, getCallback);
+  const registry = useMemo(indexRegistry, [dataSync]);
+  const search = query.trim();
+  const searching = search !== "";
+  const childrenIndex = useMemo(
+    () =>
+      searching
+        ? filterChildren(
+            registry.children,
+            new Set(registry.fuse.search(search).map(({ item }) => item.id)),
+          )
+        : registry.children,
+    [registry, search],
+  );
 
   return useMemo(
     () => ({
-      rootId: "/",
+      rootId: ROOT_ID,
 
-      getNode(id: string) {
-        const node = getRegistryNode(id);
-        if (!node) return { name: id };
-
-        switch (node.type) {
-          case "story":
-            const story = fetchStoryById(id);
-            return {
-              name: story?.name ?? id,
-              tooltip: story?.options.description ?? undefined,
-              leaf: true,
-            };
-          case "doc":
-            const doc = fetchDocById(id);
-            return {
-              name: doc?.name ?? id,
-              leaf: true,
-            };
-          case "describe":
-            const describe = fetchDescribeById(id);
-            return {
-              name: describe?.name ?? id,
-              leaf: false,
-            };
-          default:
-            return {
-              name: id,
-              leaf: false,
-            };
-        }
-      },
+      getNode: getTreeNode,
 
       getParent(id) {
-        const node = getRegistryNode(id);
-        if (!node) return null;
-        return node.parent;
+        return getRegistryNode(id)?.parent ?? null;
       },
 
-      getChildren(nodeId: string) {
-        return getRegistryChildren(nodeId)
-          .sort((a, b) => {
-            if (a.type === b.type) {
-              return a.id.localeCompare(b.id);
-            }
-
-            const getTypePriority = (type: string) => {
-              switch (type) {
-                case "doc":
-                  return 1;
-                case "story":
-                  return 2;
-                case "describe":
-                  return 3;
-                default:
-                  return 4;
-              }
-            };
-
-            return getTypePriority(a.type) - getTypePriority(b.type);
-          })
-          .map((node) => node.id);
+      getChildren(id) {
+        return childrenIndex.get(id) ?? [];
       },
 
-      getState(id: string) {
-        let state = stateMap.get(id);
-        return (
-          state || {
+      getState(id) {
+        return {
+          expanded: searching || (stateMap.get(id)?.expanded ?? true),
+          selected: id === activeNodeId,
+        };
+      },
+
+      updateState(id, state) {
+        if (searching) {
+          return;
+        }
+        setStateMap((states) =>
+          new Map(states).set(id, {
             expanded: true,
             selected: false,
-          }
+            ...states.get(id),
+            ...state,
+          }),
         );
       },
 
-      updateState(
-        id: string,
-        state: Partial<{ expanded: boolean; selected: boolean }>,
-      ) {
-        const currentState = this.getState(id);
-
-        setStateMap((stateMap) => {
-          const newMap = new Map(stateMap);
-          newMap.set(id, { ...currentState, ...state });
-          return newMap;
-        });
-      },
-
-      updateStateAll(state: Partial<{ expanded: boolean; selected: boolean }>) {
-        setStateMap((stateMap) => {
-          const newMap = new Map(stateMap);
-          newMap.forEach((currentState, id) => {
-            newMap.set(id, { ...currentState, ...state });
-          });
-          return newMap;
+      updateStateAll(state) {
+        setStateMap((states) => {
+          const next = new Map(states);
+          next.forEach((current, id) => next.set(id, { ...current, ...state }));
+          return next;
         });
       },
     }),
-    [dataSync, stateMap],
+    [childrenIndex, stateMap, searching, activeNodeId],
   );
 }

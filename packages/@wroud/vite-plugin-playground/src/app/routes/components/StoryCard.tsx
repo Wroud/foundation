@@ -1,5 +1,5 @@
 import type { IStory } from "@wroud/playground-react";
-import { IframeView } from "@wroud/playground-react/views";
+import { IframeView } from "../../components/IframeView.js";
 
 export interface StoryCardProps {
   story: IStory;

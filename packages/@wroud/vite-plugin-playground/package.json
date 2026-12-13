@@ -72,6 +72,7 @@
     "@wroud/react-split-view": "workspace:^",
     "@wroud/react-tree": "workspace:^",
     "front-matter": "^4",
+    "fuse.js": "^7",
     "magic-string": "^0",
     "picomatch": "^4",
     "react-markdown": "^10",

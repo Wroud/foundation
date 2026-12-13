@@ -1,5 +1,3 @@
-export * from "./views/MarkdownView.js";
-export * from "./views/IframeView.js";
 export * from "./hooks/useDescribes.js";
 export * from "./hooks/useNode.js";
 export * from "./hooks/useDoc.js";

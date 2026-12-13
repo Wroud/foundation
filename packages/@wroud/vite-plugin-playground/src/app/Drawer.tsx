@@ -1,6 +1,6 @@
 import { useDialogContext } from "@ariakit/react";
 import { TopAppBar } from "./TopAppBar.js";
-import { StoriesTree } from "./components/StoriesTree.js";
+import { StoriesNavigation } from "./components/StoriesNavigation.js";
 
 interface Props {
   activeNodeId: string | null;
@@ -20,10 +20,8 @@ export function Drawer({ isDialogOpen, activeNodeId }: Props) {
       ></div>
       <div data-open>
         <TopAppBar isDialogOpen={isDialogOpen} dialog={dialog} />
-        <div className="twp:fixed twp:top-14 twp:bottom-0 twp:left-0 twp:w-full twp:overflow-y-auto twp:bg-white twp:px-4 twp:pt-6 twp:pb-4 twp:ring-1 twp:shadow-lg twp:shadow-zinc-900/10 twp:ring-zinc-900/7.5 twp:duration-500 twp:ease-in-out twp:data-closed:-translate-x-full twp:min-[416px]:max-w-sm twp:sm:px-6 twp:sm:pb-10 twp:dark:bg-zinc-900 twp:dark:ring-zinc-800">
-          <nav>
-            <StoriesTree root={"/"} activeNodeId={activeNodeId} />
-          </nav>
+        <div className="twp:fixed twp:top-14 twp:bottom-0 twp:left-0 twp:flex twp:w-full twp:flex-col twp:bg-white twp:pt-4 twp:ring-1 twp:shadow-lg twp:shadow-zinc-900/10 twp:ring-zinc-900/7.5 twp:duration-500 twp:ease-in-out twp:data-closed:-translate-x-full twp:min-[416px]:max-w-sm twp:dark:bg-zinc-900 twp:dark:ring-zinc-800">
+          <StoriesNavigation activeNodeId={activeNodeId} />
         </div>
       </div>
     </>

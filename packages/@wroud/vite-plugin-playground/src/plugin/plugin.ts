@@ -26,6 +26,7 @@ const SERVER_BUNDLED = [
   "@wroud/react-split-view",
   "@wroud/react-tree",
   "@ariakit/react",
+  "fuse.js",
   "react-markdown",
 ];
 const ENTRY_ID = "virtual:@wroud/vite-plugin-playground";
@@ -74,6 +75,7 @@ export function playground({
                     "react-dom/client",
                     "react/jsx-runtime",
                     `${PACKAGE} > @ariakit/react`,
+                    `${PACKAGE} > fuse.js`,
                     `${PACKAGE} > react-markdown`,
                   ],
                   exclude: [PACKAGE, "@wroud/playground-react"],
@@ -142,7 +144,7 @@ export function playground({
             }
 
             code = `
-import { MarkdownView } from "@wroud/playground-react/views";
+import { MarkdownView } from "${PACKAGE}/app/components/MarkdownView";
 import { describe, doc } from "@wroud/playground-react";
 
 describe(${JSON.stringify(describe)}, () => doc(${JSON.stringify(title)}, MarkdownView, { content: ${JSON.stringify(body)} }));

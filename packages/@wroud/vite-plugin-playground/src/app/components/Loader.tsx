@@ -1,7 +1,8 @@
 export function Loader() {
   return (
     <svg
-      className="twp:mr-3 twp:size-5 twp:animate-spin twp:text-gray-900 twp:dark:text-white"
+      className="twp:size-6 twp:animate-spin twp:text-zinc-500 twp:motion-reduce:animate-none twp:dark:text-zinc-400"
+      aria-hidden="true"
       xmlns="http://www.w3.org/2000/svg"
       fill="none"
       viewBox="0 0 24 24"

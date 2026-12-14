@@ -1,3 +1,5 @@
+import type { RscPluginOptions } from "@vitejs/plugin-rsc";
+
 export type CspAlgorithm = "sha256" | "sha384" | "sha512";
 
 export interface SsgCspOptions {
@@ -87,7 +89,16 @@ export interface SsgPluginOptions {
    * @default false
    */
   csp?: boolean | SsgCspOptions;
+  /**
+   * Options passed through to `@vitejs/plugin-rsc`. `clientChunks` names the
+   * client chunk group of each client reference; by default plugin-rsc groups
+   * them by the rsc server chunk that holds their reference proxy, so two
+   * pages whose server code shares a chunk also share one client group.
+   */
+  rsc?: SsgRscOptions;
 }
+
+export type SsgRscOptions = Pick<RscPluginOptions, "clientChunks">;
 
 export interface SsgMount {
   /**

@@ -57,6 +57,12 @@ interface SsgPluginOptions {
   rscEntry?: string;
   /** Inject `@vitejs/plugin-react` automatically. @default true */
   react?: boolean;
+  /**
+   * Options passed to `@vitejs/plugin-rsc`. `clientChunks(meta)` returns the
+   * client chunk group of a client reference; plugin-rsc groups by
+   * `meta.serverChunk` (the rsc chunk holding its proxy) when omitted.
+   */
+  rsc?: { clientChunks?: (meta: { id: string; normalizedId: string; serverChunk: string }) => string | undefined };
 }
 ```
 

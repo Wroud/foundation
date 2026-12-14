@@ -349,7 +349,7 @@ ${HMR_ACCEPT}`;
       },
     },
     pluginOptions.react === false ? null : react(),
-    ...rsc(),
+    ...rsc({ clientChunks: pluginOptions.rsc?.clientChunks }),
     ssgBuildApp({
       renderTimeout: pluginOptions.renderTimeout,
       prerender: pluginOptions.prerender,

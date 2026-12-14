@@ -37,5 +37,8 @@ export default defineConfig({
     ],
     dedupe: ["react", "react-dom"],
   },
-  plugins: [pingApi(), ssgPlugin()],
+  plugins: [
+    pingApi(),
+    ssgPlugin({ rsc: { clientChunks: () => "client-references" } }),
+  ],
 });

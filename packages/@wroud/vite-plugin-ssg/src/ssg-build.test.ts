@@ -65,6 +65,14 @@ describe("rsc ssg build", () => {
     expect(index).toMatch(/<script>import\("\/assets\/[^"]+\.js"\)<\/script>/);
   });
 
+  it("groups client references into the chunk the rsc clientChunks option names", async () => {
+    const assets = await fs.readdir(path.join(fixturesDir, "basic", "dist", "assets"));
+    const groups = assets.filter((file) => /^client-references-[\w-]+\.js$/.test(file));
+    expect(groups).toHaveLength(1);
+    const group = await read(`assets/${groups[0]}`);
+    expect(group.match(/\bexport_\w+/g)?.length).toBeGreaterThan(1);
+  });
+
   it("supports context-based libraries with onAppStart-created instances", async () => {
     expect(await read("di.html")).toContain('data-testid="di">from-di');
   });

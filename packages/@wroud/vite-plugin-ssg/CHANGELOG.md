@@ -3,6 +3,16 @@
 
 All notable changes to this project will be documented in this file.
 
+<!-- version:7.15.0 -->
+## 7.15.0 (2026-12-14)
+
+[Compare changes](https://github.com/Wroud/foundation/compare/vite-plugin-ssg-v7.14.0...vite-plugin-ssg-v7.15.0)
+
+<!-- changelog -->
+### ✨ Features
+
+- pass rsc clientChunks option to plugin-rsc ([b10c327](https://github.com/Wroud/foundation/commit/b10c327))
+
 <!-- version:7.14.0 -->
 ## 7.14.0 (2026-12-08)
 
